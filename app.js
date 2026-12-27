@@ -35,16 +35,15 @@ const entriesFor=id=>data.entries.filter(e=>e.exerciseId===id).sort((a,b)=>b.dat
 const byDay=d=>data.entries.filter(e=>e.date===d).sort((a,b)=>b.id.localeCompare(a.id));
 function added(entry){data.entries.push(entry);persist("Saved: "+exName(entry.exerciseId),()=>{data.entries=data.entries.filter(e=>e.id!==entry.id);save();render()})}
 function quick(id){added({id:uid(),exerciseId:id,date:selectedDate,sets:[],note:""})}
-const modeOf=e=>e?.mode==="time"||e?.sets?.some(s=>s.seconds!=null)?"time":"reps";
 const identical=sets=>sets.every(s=>s.reps===sets[0].reps&&s.weight===sets[0].weight&&(s.seconds??null)===(sets[0].seconds??null));
-function setSummary(s,timed){
-  let value=timed?(s.seconds==null?(s.reps===null?"":s.reps+" holds"):(s.reps===null?"":s.reps+" × ")+s.seconds+" sec"):(s.reps===null?"":s.reps+" reps");
+function setSummary(s){
+  let value=s.seconds!=null?(s.reps===null?"":s.reps+" × ")+s.seconds+" sec":(s.reps===null?"":s.reps+" reps");
   if(s.weight!==null)value+=(value?" · ":"")+s.weight+" kg";
   return value;
 }
 function setsSummary(e){
   if(!e.sets.length)return "Logged";
-  const values=e.sets.map(s=>setSummary(s,modeOf(e)==="time"));
+  const values=e.sets.map(setSummary);
   const count=e.sets.length+(e.sets.length===1?" set":" sets");
   return values.every(v=>v===values[0])?count+(values[0]?" · "+values[0]:""):count+": "+values.map(v=>v||"–").join(" / ");
 }
@@ -108,7 +107,7 @@ function displayHistory(m,ex){
   const back=button("‹ All exercises","secondary",()=>{historyId=null;render()});m.append(back);
   const actions=el("div","actions");actions.append(button("Rename","secondary",()=>renameExercise(ex)),button("Delete","danger secondary",()=>deleteExercise(ex)));
   m.append(section(ex.name,actions));
-  const entries=entriesFor(ex.id),reps=entries.filter(e=>modeOf(e)==="reps").flatMap(e=>e.sets.map(s=>s.reps).filter(x=>x!==null)),holds=entries.flatMap(e=>e.sets.map(s=>s.seconds).filter(x=>x!=null));
+  const entries=entriesFor(ex.id),reps=entries.flatMap(e=>e.sets.filter(s=>s.seconds==null).map(s=>s.reps).filter(x=>x!==null)),holds=entries.flatMap(e=>e.sets.map(s=>s.seconds).filter(x=>x!=null));
   const stats=el("div","stat-row"),a=el("div","stat");
   a.append(el("span","muted","Entries"),el("strong","",entries.length));stats.append(a);
   if(reps.length||!holds.length){const b=el("div","stat");b.append(el("span","muted","Most reps in one set"),el("strong","",reps.length?Math.max(...reps):"–"));stats.append(b)}
@@ -133,17 +132,14 @@ function deleteExercise(ex){
 function editEntry(exerciseId,entry){
   const {root,close}=openDialog(exName(exerciseId));
   const f=el("form");const field=el("div","field");const dl=el("label","","Date");dl.htmlFor="entry-date";const date=el("input");date.type="date";date.id="entry-date";date.required=true;date.value=entry?.date||selectedDate;field.append(dl,date);f.append(field);
-  f.append(el("p","muted","All training details are optional."));
-  let mode=modeOf(entry||entriesFor(exerciseId).find(e=>e.mode||e.sets.length));
+  f.append(el("p","muted","All details are optional. Time is per rep or hold."));
   let individual=!!entry?.sets.length&&!identical(entry.sets);
-  const modes=el("div","mode-switch"),repsMode=button("Reps","secondary",()=>switchMode("reps")),timeMode=button("Timed hold","secondary",()=>switchMode("time"));modes.append(repsMode,timeMode);
-  f.append(el("label","","Exercise type"),modes);
   const fields=el("div"),empty=()=>({reps:null,weight:null,seconds:null});
   const number=(id,label,value,min,step)=>{const box=el("div","field"),l=el("label","",label),i=el("input",id);l.htmlFor=id;i.id=id;i.type="number";i.min=String(min);i.step=step;i.inputMode=step==="1"?"numeric":"decimal";i.placeholder="Optional";i.value=value??"";box.append(l,i);return {box,i}};
   const count=number("set-count","Sets",entry?.sets.length||null,1,"1");count.i.max="1000";f.append(count.box,fields);
   let rows=[],uniform=null;
   function read(input){return input.value===""?null:input.valueAsNumber}
-  function rowValues(row){return {reps:read(row.reps),weight:read(row.weight),seconds:mode==="time"?read(row.seconds):null}}
+  function rowValues(row){return {reps:read(row.reps),weight:read(row.weight),seconds:read(row.seconds)}}
   function current(){
     if(individual)return rows.map(rowValues);
     const v=rowValues(uniform),n=read(count.i);
@@ -153,15 +149,13 @@ function editEntry(exerciseId,entry){
   }
   function makeFields(value,i){
     const box=el("div","detail-fields");
-    const reps=number("reps-"+i,mode==="time"?"Holds (reps)":"Reps",value.reps,0,"1");
-    const seconds=number("seconds-"+i,"Seconds per hold",value.seconds,0.01,"any");
+    const reps=number("reps-"+i,"Reps",value.reps,0,"1");
+    const seconds=number("seconds-"+i,"Time (sec)",value.seconds,0.01,"any");
     const weight=number("weight-"+i,"Weight (kg)",value.weight,-10000,"any");
-    box.append(reps.box);if(mode==="time")box.append(seconds.box);box.append(weight.box);
+    box.append(reps.box,seconds.box,weight.box);
     return {box,reps:reps.i,seconds:seconds.i,weight:weight.i};
   }
   function build(values=[]){
-    repsMode.className=mode==="reps"?"primary":"secondary";timeMode.className=mode==="time"?"primary":"secondary";
-    repsMode.setAttribute("aria-pressed",String(mode==="reps"));timeMode.setAttribute("aria-pressed",String(mode==="time"));
     fields.replaceChildren();rows=[];uniform=null;
     if(individual){
       const size=Math.max(1,Math.min(1000,Math.floor(read(count.i)||values.length||1)));
@@ -173,12 +167,11 @@ function editEntry(exerciseId,entry){
       fields.append(button("Enter different values per set","secondary full",()=>{const v=current();if(!count.i.value)count.i.value=String(Math.max(1,v.length));individual=true;build(v)}));
     }
   }
-  function switchMode(next){if(mode===next)return;const v=current();mode=next;build(v)}
   count.i.addEventListener("change",()=>{if(individual){const values=current();build(values)}});
   build(entry?.sets||[]);
   const noteField=el("div","field");noteField.style.marginTop="18px";const nl=el("label","","Note (optional)");nl.htmlFor="note";const note=el("textarea");note.id="note";note.maxLength=1000;note.placeholder="e.g. technique or how it felt";note.value=entry?.note||"";noteField.append(nl,note);f.append(noteField);
   const submit=el("button","primary full",entry?"Save changes":"Save entry");submit.type="submit";f.append(submit);
-  f.onsubmit=e=>{e.preventDefault();if(!validDate(date.value))return;const n=read(count.i);if(n!==null&&(!Number.isInteger(n)||n<1||n>1000))return;const values=current();if(values.some(s=>s.reps!==null&&(!Number.isInteger(s.reps)||s.reps<0)||s.weight!==null&&!Number.isFinite(s.weight)||s.seconds!==null&&(!Number.isFinite(s.seconds)||s.seconds<=0)))return;const rec={id:entry?.id||uid(),exerciseId,date:date.value,mode,sets:values,note:note.value.trim()};close();if(entry){const idx=data.entries.findIndex(e=>e.id===entry.id);data.entries[idx]=rec;persist("Entry updated")}else added(rec)};
+  f.onsubmit=e=>{e.preventDefault();if(!validDate(date.value))return;const n=read(count.i);if(n!==null&&(!Number.isInteger(n)||n<1||n>1000))return;const values=current();if(values.some(s=>s.reps!==null&&(!Number.isInteger(s.reps)||s.reps<0)||s.weight!==null&&!Number.isFinite(s.weight)||s.seconds!==null&&(!Number.isFinite(s.seconds)||s.seconds<=0)))return;const rec={id:entry?.id||uid(),exerciseId,date:date.value,sets:values,note:note.value.trim()};close();if(entry){const idx=data.entries.findIndex(e=>e.id===entry.id);data.entries[idx]=rec;persist("Entry updated")}else added(rec)};
   if(entry)f.append(button("Delete entry","danger full",()=>{close();data.entries=data.entries.filter(e=>e.id!==entry.id);persist("Entry deleted",()=>{data.entries.push(entry);save();render()})}));
   root.append(f);
 }
