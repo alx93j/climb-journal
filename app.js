@@ -21,7 +21,8 @@ function valid(d){
   for(const x of d.entries){
     if(!x||typeof x.id!=="string"||entryIds.has(x.id)||!ids.has(x.exerciseId)||!validDate(x.date)||typeof x.note!=="string"||!Array.isArray(x.sets))return false;
     entryIds.add(x.id);
-    for(const s of x.sets){if(!s||!(s.reps===null||Number.isInteger(s.reps)&&s.reps>=0)||!(s.weight===null||Number.isFinite(s.weight)))return false}
+    if(x.mode!==undefined&&!["reps","time"].includes(x.mode))return false;
+    for(const s of x.sets){if(!s||!(s.reps===null||Number.isInteger(s.reps)&&s.reps>=0)||!(s.weight===null||Number.isFinite(s.weight))||!(s.seconds==null||Number.isFinite(s.seconds)&&s.seconds>0))return false}
   }
   return true;
 }
@@ -34,10 +35,18 @@ const entriesFor=id=>data.entries.filter(e=>e.exerciseId===id).sort((a,b)=>b.dat
 const byDay=d=>data.entries.filter(e=>e.date===d).sort((a,b)=>b.id.localeCompare(a.id));
 function added(entry){data.entries.push(entry);persist("Saved: "+exName(entry.exerciseId),()=>{data.entries=data.entries.filter(e=>e.id!==entry.id);save();render()})}
 function quick(id){added({id:uid(),exerciseId:id,date:selectedDate,sets:[],note:""})}
+const modeOf=e=>e?.mode==="time"||e?.sets?.some(s=>s.seconds!=null)?"time":"reps";
+const identical=sets=>sets.every(s=>s.reps===sets[0].reps&&s.weight===sets[0].weight&&(s.seconds??null)===(sets[0].seconds??null));
+function setSummary(s,timed){
+  let value=timed?(s.seconds==null?(s.reps===null?"":s.reps+" holds"):(s.reps===null?"":s.reps+" × ")+s.seconds+" sec"):(s.reps===null?"":s.reps+" reps");
+  if(s.weight!==null)value+=(value?" · ":"")+s.weight+" kg";
+  return value;
+}
 function setsSummary(e){
   if(!e.sets.length)return "Logged";
-  const values=e.sets.map(s=>(s.reps===null?"–":s.reps+" reps")+(s.weight===null?"":" · "+s.weight+" kg"));
-  return e.sets.length+(e.sets.length===1?" set: ":" sets: ")+values.join(" / ");
+  const values=e.sets.map(s=>setSummary(s,modeOf(e)==="time"));
+  const count=e.sets.length+(e.sets.length===1?" set":" sets");
+  return values.every(v=>v===values[0])?count+(values[0]?" · "+values[0]:""):count+": "+values.map(v=>v||"–").join(" / ");
 }
 function section(title,action){const n=el("div","section-head");n.append(el("h2","",title));if(action)n.append(action);return n}
 function entryCard(e,showDate=false){const n=button("","list-button",()=>editEntry(e.exerciseId,e));const a=el("div"),title=showDate?fmt(e.date):exName(e.exerciseId);a.append(el("strong","",title),el("small","",setsSummary(e)+(e.note?" · "+e.note:"")));n.append(a,el("span","arrow","›"));return n}
@@ -97,10 +106,14 @@ function displayExercises(m){
 }
 function displayHistory(m,ex){
   const back=button("‹ All exercises","secondary",()=>{historyId=null;render()});m.append(back);
-  m.append(section(ex.name,button("Rename","secondary",()=>renameExercise(ex))));
-  const entries=entriesFor(ex.id),reps=entries.flatMap(e=>e.sets.map(s=>s.reps).filter(x=>x!==null));
-  const stats=el("div","stat-row"),a=el("div","stat"),b=el("div","stat");
-  a.append(el("span","muted","Entries"),el("strong","",entries.length));b.append(el("span","muted","Most reps in one set"),el("strong","",reps.length?Math.max(...reps):"–"));stats.append(a,b);m.append(stats,section("History",button("+ Log","primary",()=>editEntry(ex.id))));
+  const actions=el("div","actions");actions.append(button("Rename","secondary",()=>renameExercise(ex)),button("Delete","danger secondary",()=>deleteExercise(ex)));
+  m.append(section(ex.name,actions));
+  const entries=entriesFor(ex.id),reps=entries.filter(e=>modeOf(e)==="reps").flatMap(e=>e.sets.map(s=>s.reps).filter(x=>x!==null)),holds=entries.flatMap(e=>e.sets.map(s=>s.seconds).filter(x=>x!=null));
+  const stats=el("div","stat-row"),a=el("div","stat");
+  a.append(el("span","muted","Entries"),el("strong","",entries.length));stats.append(a);
+  if(reps.length||!holds.length){const b=el("div","stat");b.append(el("span","muted","Most reps in one set"),el("strong","",reps.length?Math.max(...reps):"–"));stats.append(b)}
+  if(holds.length){const b=el("div","stat");b.append(el("span","muted","Longest hold"),el("strong","",Math.max(...holds)+" sec"));stats.append(b)}
+  m.append(stats,section("History",button("+ Log","primary",()=>editEntry(ex.id))));
   const list=el("div","stack");entries.forEach(e=>list.append(entryCard(e,true)));if(!entries.length)list.append(el("div","empty","Your entries will appear here."));m.append(list);
 }
 function openDialog(title){const dlg=$("#modal"),root=$("#modal-content");root.replaceChildren();const head=el("div","dialog-head");const close=()=>dlg.close();const x=button("×","icon",close);x.setAttribute("aria-label","Close");head.append(el("h2","",title),x);root.append(head);if(!dlg.open)dlg.showModal();return {root,close}}
@@ -110,24 +123,62 @@ function nameForm(title,value,submit){
 }
 function newExercise(){nameForm("New exercise","",name=>{if(data.exercises.some(x=>x.name.toLowerCase()===name.toLowerCase())){notify("That exercise already exists");return false}data.exercises.push({id:uid(),name});persist("Exercise added")})}
 function renameExercise(ex){nameForm("Rename exercise",ex.name,name=>{if(data.exercises.some(x=>x.id!==ex.id&&x.name.toLowerCase()===name.toLowerCase())){notify("That name already exists");return false}ex.name=name;persist("Name updated")})}
+function deleteExercise(ex){
+  const {root,close}=openDialog("Delete exercise?");
+  const index=data.exercises.findIndex(x=>x.id===ex.id),removed=entriesFor(ex.id);
+  root.append(el("p","","Delete "+ex.name+" and "+removed.length+(removed.length===1?" saved entry?":" saved entries?")+" This removes its training history."),
+    button("Delete exercise","danger secondary full",()=>{close();data.exercises=data.exercises.filter(x=>x.id!==ex.id);data.entries=data.entries.filter(e=>e.exerciseId!==ex.id);historyId=null;persist("Exercise deleted",()=>{data.exercises.splice(index,0,ex);data.entries.push(...removed);save();render()})}),
+    button("Cancel","secondary full",close));
+}
 function editEntry(exerciseId,entry){
   const {root,close}=openDialog(exName(exerciseId));
   const f=el("form");const field=el("div","field");const dl=el("label","","Date");dl.htmlFor="entry-date";const date=el("input");date.type="date";date.id="entry-date";date.required=true;date.value=entry?.date||selectedDate;field.append(dl,date);f.append(field);
-  f.append(el("p","muted","Sets, reps and added weight are optional."));
-  const headers=el("div","set-headers");headers.append(el("span","","Set"),el("span","","Reps"),el("span","","Weight (kg)"),el("span"));f.append(headers);
-  const sets=el("div");f.append(sets);const renumber=()=>[...sets.children].forEach((row,i)=>{row.querySelector(".set-label").textContent=i+1;row.querySelector(".reps").setAttribute("aria-label","Reps, set "+(i+1));row.querySelector(".weight").setAttribute("aria-label","Added weight in kg, set "+(i+1))});
-  const addSet=(s={reps:null,weight:null})=>{
-    const row=el("div","set-row"),reps=el("input","reps"),weight=el("input","weight");
-    reps.type="number";reps.min="0";reps.step="1";reps.inputMode="numeric";reps.placeholder="–";reps.value=s.reps??"";
-    weight.type="number";weight.step="any";weight.inputMode="decimal";weight.placeholder="–";weight.value=s.weight??"";
-    const remove=button("×","",()=>{row.remove();renumber()});remove.setAttribute("aria-label","Remove set");
-    row.append(el("span","set-label"),reps,weight,remove);sets.append(row);renumber();
-  };
-  (entry?.sets||[]).forEach(addSet);if(!sets.children.length)addSet();
-  f.append(button("+ Add set","secondary full",()=>addSet()));
+  f.append(el("p","muted","All training details are optional."));
+  let mode=modeOf(entry||entriesFor(exerciseId).find(e=>e.mode||e.sets.length));
+  let individual=!!entry?.sets.length&&!identical(entry.sets);
+  const modes=el("div","mode-switch"),repsMode=button("Reps","secondary",()=>switchMode("reps")),timeMode=button("Timed hold","secondary",()=>switchMode("time"));modes.append(repsMode,timeMode);
+  f.append(el("label","","Exercise type"),modes);
+  const fields=el("div"),empty=()=>({reps:null,weight:null,seconds:null});
+  const number=(id,label,value,min,step)=>{const box=el("div","field"),l=el("label","",label),i=el("input",id);l.htmlFor=id;i.id=id;i.type="number";i.min=String(min);i.step=step;i.inputMode=step==="1"?"numeric":"decimal";i.placeholder="Optional";i.value=value??"";box.append(l,i);return {box,i}};
+  const count=number("set-count","Sets",entry?.sets.length||null,1,"1");count.i.max="1000";f.append(count.box,fields);
+  let rows=[],uniform=null;
+  function read(input){return input.value===""?null:input.valueAsNumber}
+  function rowValues(row){return {reps:read(row.reps),weight:read(row.weight),seconds:mode==="time"?read(row.seconds):null}}
+  function current(){
+    if(individual)return rows.map(rowValues);
+    const v=rowValues(uniform),n=read(count.i);
+    const any=v.reps!==null||v.weight!==null||v.seconds!==null;
+    const size=n===null?(any?1:0):Math.max(0,Math.min(1000,Math.floor(n)||0));
+    return Array.from({length:size},()=>({...v}));
+  }
+  function makeFields(value,i){
+    const box=el("div","detail-fields");
+    const reps=number("reps-"+i,mode==="time"?"Holds (reps)":"Reps",value.reps,0,"1");
+    const seconds=number("seconds-"+i,"Seconds per hold",value.seconds,0.01,"any");
+    const weight=number("weight-"+i,"Weight (kg)",value.weight,-10000,"any");
+    box.append(reps.box);if(mode==="time")box.append(seconds.box);box.append(weight.box);
+    return {box,reps:reps.i,seconds:seconds.i,weight:weight.i};
+  }
+  function build(values=[]){
+    repsMode.className=mode==="reps"?"primary":"secondary";timeMode.className=mode==="time"?"primary":"secondary";
+    repsMode.setAttribute("aria-pressed",String(mode==="reps"));timeMode.setAttribute("aria-pressed",String(mode==="time"));
+    fields.replaceChildren();rows=[];uniform=null;
+    if(individual){
+      const size=Math.max(1,Math.min(1000,Math.floor(read(count.i)||values.length||1)));
+      count.i.value=String(size);
+      for(let i=0;i<size;i++){const row=makeFields(values[i]||empty(),i);const group=el("div","individual-set");group.append(el("label","","Set "+(i+1)),row.box);fields.append(group);rows.push(row)}
+      fields.append(button("Use same values for all sets","secondary full",()=>{const v=current();if(!identical(v)){const ok=confirm("Use the first set’s details for every set?");if(!ok)return}individual=false;build(v)}));
+    }else{
+      uniform=makeFields(values[0]||empty(),"all");fields.append(uniform.box);
+      fields.append(button("Enter different values per set","secondary full",()=>{const v=current();if(!count.i.value)count.i.value=String(Math.max(1,v.length));individual=true;build(v)}));
+    }
+  }
+  function switchMode(next){if(mode===next)return;const v=current();mode=next;build(v)}
+  count.i.addEventListener("change",()=>{if(individual){const values=current();build(values)}});
+  build(entry?.sets||[]);
   const noteField=el("div","field");noteField.style.marginTop="18px";const nl=el("label","","Note (optional)");nl.htmlFor="note";const note=el("textarea");note.id="note";note.maxLength=1000;note.placeholder="e.g. technique or how it felt";note.value=entry?.note||"";noteField.append(nl,note);f.append(noteField);
   const submit=el("button","primary full",entry?"Save changes":"Save entry");submit.type="submit";f.append(submit);
-  f.onsubmit=e=>{e.preventDefault();if(!validDate(date.value))return;const values=[...sets.children].map(row=>{const r=row.querySelector(".reps"),w=row.querySelector(".weight");return {reps:r.value===""?null:r.valueAsNumber,weight:w.value===""?null:w.valueAsNumber}}).filter(s=>s.reps!==null||s.weight!==null);if(values.some(s=>s.reps!==null&&!Number.isInteger(s.reps)||s.weight!==null&&!Number.isFinite(s.weight)))return;const rec={id:entry?.id||uid(),exerciseId,date:date.value,sets:values,note:note.value.trim()};close();if(entry){const idx=data.entries.findIndex(e=>e.id===entry.id);data.entries[idx]=rec;persist("Entry updated")}else added(rec)};
+  f.onsubmit=e=>{e.preventDefault();if(!validDate(date.value))return;const n=read(count.i);if(n!==null&&(!Number.isInteger(n)||n<1||n>1000))return;const values=current();if(values.some(s=>s.reps!==null&&(!Number.isInteger(s.reps)||s.reps<0)||s.weight!==null&&!Number.isFinite(s.weight)||s.seconds!==null&&(!Number.isFinite(s.seconds)||s.seconds<=0)))return;const rec={id:entry?.id||uid(),exerciseId,date:date.value,mode,sets:values,note:note.value.trim()};close();if(entry){const idx=data.entries.findIndex(e=>e.id===entry.id);data.entries[idx]=rec;persist("Entry updated")}else added(rec)};
   if(entry)f.append(button("Delete entry","danger full",()=>{close();data.entries=data.entries.filter(e=>e.id!==entry.id);persist("Entry deleted",()=>{data.entries.push(entry);save();render()})}));
   root.append(f);
 }

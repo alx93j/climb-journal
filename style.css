@@ -74,3 +74,7 @@ textarea { min-height:75px; resize:vertical; }
 #toast button { background:transparent; color:var(--ink); min-height:34px; padding:5px 10px; text-decoration:underline; }
 #toast[hidden] { display:none; }
 @media(max-width:370px){.exercise{gap:7px;padding:12px;}.actions{gap:4px;}.actions button{padding:9px;font-size:12px;}.exercise .name{font-size:14px;}}
+.mode-switch { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:16px; }
+.detail-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:0 10px; }
+.detail-fields .field { min-width:0; }
+.individual-set { border-top:1px solid var(--line); padding-top:10px; margin-top:8px; }
