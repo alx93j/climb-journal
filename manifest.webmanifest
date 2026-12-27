@@ -1,6 +1,6 @@
 {
-  "name": "Træningsjournal", "short_name": "Journal", "lang": "da",
-  "description": "En enkel træningsjournal til øvelser og progression",
+  "name": "Climb Journal", "short_name": "Climb Journal", "lang": "en",
+  "description": "A simple journal for climbing and training progression",
   "id": "./", "start_url": "./", "scope": "./", "display": "standalone",
   "background_color": "#131616", "theme_color": "#131616",
   "icons": [
