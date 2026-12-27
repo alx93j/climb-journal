@@ -53,10 +53,16 @@ p { line-height:1.45; }
 .day .dot { width:5px; height:5px; display:block; background:var(--accent); border-radius:50%; margin:3px auto 0; }
 .day.chosen .dot { background:var(--ink); }
 a { color:var(--accent); }
-dialog { width:min(calc(100vw - 24px), 510px); max-height:85dvh; overflow:auto; background:#1b2020; color:var(--text); border:1px solid #46524e; border-radius:22px; padding:20px; box-shadow:0 20px 70px #000b; }
+dialog { width:calc(100% - 24px); max-width:510px; min-width:0; max-height:85vh; max-height:85dvh; margin:auto; overflow-y:auto; overflow-x:hidden; overscroll-behavior-x:none; background:#1b2020; color:var(--text); border:1px solid #46524e; border-radius:22px; padding:clamp(12px,4vw,20px); box-shadow:0 20px 70px #000b; }
+#modal-content, #modal-content form, #modal-content .field { min-width:0; max-width:100%; }
+#modal-content button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+#modal-content input, #modal-content textarea { display:block; min-width:0; max-width:100%; }
+#modal-content input[type="date"] { -webkit-appearance:none; appearance:none; min-inline-size:0; text-align:left; }
+#modal-content input[type="date"]::-webkit-date-and-time-value { min-width:0; max-width:100%; text-align:left; }
 dialog::backdrop { background:#0009; }
 .dialog-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:16px; }
-.dialog-head h2 { font-size:21px; overflow-wrap:anywhere; }
+.dialog-head h2 { font-size:21px; min-width:0; overflow-wrap:anywhere; }
+.dialog-head .icon { flex:0 0 44px; }
 label { display:block; color:var(--muted); font-size:13px; font-weight:600; margin-bottom:5px; }
 input,textarea { background:#131616; color:var(--text); padding:12px; border:1px solid #3c4643; border-radius:10px; font-size:16px; width:100%; min-height:44px; }
 textarea { min-height:75px; resize:vertical; }
@@ -74,6 +80,9 @@ textarea { min-height:75px; resize:vertical; }
 #toast button { background:transparent; color:var(--ink); min-height:34px; padding:5px 10px; text-decoration:underline; }
 #toast[hidden] { display:none; }
 @media(max-width:370px){.exercise{gap:7px;padding:12px;}.actions{gap:4px;}.actions button{padding:9px;font-size:12px;}.exercise .name{font-size:14px;}}
-.detail-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:0 10px; }
+.detail-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 10px; min-width:0; }
 .detail-fields .field { min-width:0; }
 .individual-set { border-top:1px solid var(--line); padding-top:10px; margin-top:8px; }
+
+@media (max-width:450px) { .detail-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:300px) { .detail-fields { grid-template-columns:minmax(0,1fr); } }
